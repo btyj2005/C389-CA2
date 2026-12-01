@@ -32,6 +32,21 @@ if S.get('theme_choice') not in PALETTES: S.theme_choice = 'Signature'
 bg,surface,ink,muted,border,accent,bright,light,deep,deep2,on_accent = PALETTES[S.theme_choice]
 css = (Path(__file__).with_name('style.css')).read_text(encoding='utf-8')
 css = css.replace('/*TOKENS*/', f':root{{--bg:{bg};--surface:{surface};--ink:{ink};--muted:{muted};--border:{border};--accent:{accent};--bright:{bright};--light:{light};--deep:{deep};--deep2:{deep2};--on-accent:{on_accent};--scheme:{"dark" if S.theme_choice == "Midnight" else "light"};}}')
+
+css += """
+.history-scroll{max-height:390px;overflow:auto;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
+.history-table{width:100%;border-collapse:collapse;text-align:left;color:var(--ink);font-family:var(--body);font-size:.85rem}
+.history-table th{position:sticky;top:0;z-index:1;padding:12px 14px;background:var(--surface);color:var(--muted);font-size:.75rem;border-bottom:1px solid var(--border)}
+.history-table td{padding:13px 14px;border-bottom:1px solid var(--border);vertical-align:middle;overflow-wrap:anywhere}
+.history-table tbody tr:last-child td{border-bottom:0}
+.history-table tbody tr{transition:background-color .22s var(--ease)}
+.history-table tbody tr:hover{background:color-mix(in srgb,var(--accent) 6%,var(--surface))}
+.history-table td small{display:block;color:var(--muted);font-size:.75rem;margin-top:3px}
+.history-table td:first-child{white-space:nowrap}
+.history-table .streak{white-space:nowrap}
+@media(max-width:640px){.history-table td,.history-table th{padding:10px 8px}.history-table{font-size:.78rem}.history-table .streak{font-size:.68rem}}
+"""
+
 if not S.motion:
     css += '\n.stApp *, .stApp *::before, .stApp *::after {animation:none!important;transition:none!important;}'
 st.html(f'<style>{css}</style>')
@@ -100,6 +115,76 @@ def add_habit():
             else:
                 S.habits.append(dict(id=uuid.uuid4().hex,name=name,category=cat,start=KEY,days=[])); st.rerun()
 
+
+def habit_history():
+    """Read-only presentation of the local demo's completed habit records."""
+    import csv
+    import io
+    from datetime import date
+
+    with st.container(key='panel_history', border=False):
+        st.subheader('Habit history')
+        st.caption('Completed routines · Local session preview, not synced to Google Sheets.')
+        rows = sorted(
+            [(day, h['name'], h['category']) for h in S.habits for day in set(h['days'])],
+            key=lambda row: (row[0], row[1].casefold()), reverse=True
+        )
+        names = sorted({h['name'] for h in S.habits}, key=str.casefold)
+        a, b, c = st.columns([1, 1, 1], gap='small')
+        with a:
+            selected = st.selectbox('Habit', [None] + names,
+                                    format_func=lambda name: name if name is not None else 'All habits',
+                                    key='history_habit')
+        with b:
+            period = st.selectbox('Date range', ['All dates', 'Last 7 days', 'Last 30 days', 'Custom dates'],
+                                  key='history_period')
+        with c:
+            query = st.text_input('Search', placeholder='Search habit or category', key='history_search').strip().casefold()
+        if period == 'Custom dates':
+            earliest = min((date.fromisoformat(row[0]) for row in rows), default=T)
+            dates = st.date_input('From / to', value=(earliest, T), max_value=T, key='history_dates')
+            if len(dates) != 2:
+                st.info('Select both a start and an end date.')
+                return
+            start, end = (d.isoformat() for d in dates)
+        elif period in ('Last 7 days', 'Last 30 days'):
+            start = (T - timedelta(days=6 if period == 'Last 7 days' else 29)).isoformat()
+            end = KEY
+        else:
+            start, end = '', KEY
+        filtered = [row for row in rows if start <= row[0] <= end
+                    and (selected is None or row[1] == selected)
+                    and (not query or query in (row[1] + ' ' + row[2]).casefold())]
+        st.html(f'<div class="section-title"><h2>Completed records</h2><span>{len(filtered)} of {len(rows)} entries</span></div>')
+        if not filtered:
+            st.info('No completed habits match these filters.')
+            return
+
+        # The existing theme tokens and motion preferences also apply to this table.
+        body = ''.join(
+            f'<tr><td>{E(date.fromisoformat(day).strftime("%d %b %Y"))}</td>'
+            f'<td><strong>{E(name)}</strong><small>{E(category)}</small></td>'
+            '<td><span class="streak">✓ Completed</span></td></tr>'
+            for day, name, category in filtered
+        )
+        st.html('<div class="history-scroll" role="region" aria-label="Completed habit history" tabindex="0">'
+                '<table class="history-table"><thead><tr><th scope="col">Date</th>'
+                '<th scope="col">Habit</th><th scope="col">Status</th></tr></thead>'
+                f'<tbody>{body}</tbody></table></div>')
+        output = io.StringIO()
+        writer = csv.writer(output)
+        writer.writerow(['date', 'habit', 'category', 'status'])
+        def safe_csv(value):
+            # Prevent spreadsheet formula interpretation of user-entered names.
+            return "'" + value if value.lstrip().startswith(('=', '+', '-', '@')) or value.startswith(('\\t', '\\r', '\\n')) else value
+        writer.writerows((day, safe_csv(name), safe_csv(category), 'Completed')
+                         for day, name, category in filtered)
+        st.download_button('↓ Download CSV', data=output.getvalue().encode('utf-8-sig'),
+                           file_name='habit_history_preview.csv', mime='text/csv',
+                           key='download_history', use_container_width=True)
+        st.caption('Updates automatically when local habits are marked done. Live history will use the team’s habits tab after integration.')
+
+
 st.html('<div class="mode-note"><span class="status-dot"></span>' + ('Sample data · Session only' if S.sample else 'Local data · Session only') + '</div>')
 if S.page == 'Overview':
     heading('Your daily overview','Track routines, stay consistent and keep spending in view.')
@@ -129,6 +214,7 @@ elif S.page == 'My habits':
         st.subheader('Create a habit'); add_habit()
         with st.container(key='panel_activity', border=False):
             st.subheader('Weekly activity'); weekly_chart()
+    habit_history()
 elif S.page == 'Finance':
     heading('Financial overview','Track expenses and review your monthly budget in SGD.')
     a,b,c=st.columns(3, gap="medium")
