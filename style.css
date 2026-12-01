@@ -307,3 +307,62 @@
         transition: none !important;
     }
 }
+
+/* Responsive layout sizing */
+
+html {
+    font-size: 14px;
+}
+
+[data-testid="stMainBlockContainer"] {
+    max-width: 1440px;
+    padding: 2rem 2.5rem 3rem !important;
+    margin: 0 auto;
+}
+
+/* Dashboard heading */
+.pagehead h1 {
+    font-size: clamp(26px, 2.4vw, 36px);
+}
+
+/* Progress banner */
+.stApp .hero {
+    padding: clamp(20px, 2.5vw, 32px);
+    min-height: 180px;
+}
+
+/* Statistic cards */
+.stat {
+    padding: 18px 20px;
+}
+
+/* Consistent component spacing */
+[data-testid="stHorizontalBlock"] {
+    gap: 1.2rem;
+}
+
+[data-testid="stVerticalBlock"] {
+    gap: 1rem;
+}
+
+/* Smaller laptop screens */
+@media (max-width: 1280px) {
+    [data-testid="stMainBlockContainer"] {
+        padding: 1.5rem !important;
+    }
+}
+
+/* Mobile screens */
+@media (max-width: 768px) {
+    html {
+        font-size: 13px;
+    }
+
+    [data-testid="stMainBlockContainer"] {
+        padding: 1rem !important;
+    }
+
+    .stApp .hero {
+        padding: 20px;
+    }
+}
